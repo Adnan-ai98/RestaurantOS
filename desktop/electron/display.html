@@ -1,0 +1,4 @@
+<!doctype html><html><head><meta charset="utf-8"/><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"/>
+<style>body{margin:0;background:#0f1115;color:#fff;font-family:Segoe UI,system-ui,sans-serif;padding:32px}h1{font-size:28px;color:#f97316}li{display:flex;justify-content:space-between;font-size:26px;padding:8px 0;border-bottom:1px solid #2a2e38}.t{font-size:48px;margin-top:24px;text-align:right}</style></head>
+<body><h1>Your order</h1><ul id="l" style="list-style:none;padding:0"></ul><div class="t" id="t">Total 0.00</div>
+<script>const f=(n)=>Number(n).toFixed(2);window.display.onData((d)=>{document.getElementById('l').innerHTML=d.lines.map(x=>'<li><span>'+x.quantity+' × '+String(x.name).replace(/[<>&]/g,'')+'</span><span>'+f(x.price*x.quantity)+'</span></li>').join('');document.getElementById('t').textContent='Total '+f(d.total)})</script></body></html>

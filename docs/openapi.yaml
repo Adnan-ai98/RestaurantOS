@@ -1,0 +1,39 @@
+openapi: 3.0.3
+info: {title: RestaurantOS API, version: "1.0.0", description: "Hand-written contract of the implemented endpoints. Generate the authoritative schema with drf-spectacular once dependencies are installed."}
+servers: [{url: "http://localhost:8000/api/v1"}]
+components:
+  securitySchemes: {token: {type: apiKey, in: header, name: Authorization, description: "Token <key>"}}
+  schemas:
+    Money: {type: string, pattern: '^-?\d+\.\d{2}$', example: "22.00"}
+    OrderItemInput: {type: object, required: [menu_item, quantity], properties: {menu_item: {type: string, format: uuid}, variant: {type: string, format: uuid}, modifiers: {type: array, items: {type: string, format: uuid}}, quantity: {type: integer, minimum: 1}, note: {type: string}}}
+    OrderInput: {type: object, required: [branch, order_type, items], properties: {id: {type: string, format: uuid, description: "Client UUID; replays return the same order"}, branch: {type: string, format: uuid}, order_type: {enum: [dine_in, takeaway, delivery, counter]}, table: {type: string, format: uuid}, customer: {type: string, format: uuid}, discount: {$ref: '#/components/schemas/Money'}, items: {type: array, items: {$ref: '#/components/schemas/OrderItemInput'}}}}
+    SyncEvent: {type: object, required: [event_id, seq, type, schema_version, payload], properties: {event_id: {type: string, format: uuid}, seq: {type: integer}, type: {enum: [order.created, order.transition, payment.recorded, refund.recorded]}, schema_version: {type: integer, enum: [1]}, payload: {type: object}}}
+security: [{token: []}]
+paths:
+  /auth/setup/: {post: {security: [], summary: "One-time owner setup (409 afterwards)", responses: {"201": {description: created}, "409": {description: already configured}}}}
+  /auth/login/: {post: {security: [], summary: Login, responses: {"200": {description: token + role + permissions}, "401": {description: invalid}, "423": {description: locked}}}}
+  /auth/logout/: {post: {summary: Logout, responses: {"204": {description: ok}}}}
+  /auth/change-password/: {post: {summary: "Change own password", responses: {"200": {description: ok}}}}
+  /users/{id}/reset-password/: {post: {summary: "Issue one-time temporary password", parameters: [{name: id, in: path, required: true, schema: {type: string}}], responses: {"200": {description: temporary_password}}}}
+  /orders/: {get: {summary: "List orders (tenant/branch scoped)", responses: {"200": {description: page}}}, post: {summary: "Create order (server prices items)", requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/OrderInput'}}}}, responses: {"201": {description: created}}}}
+  /orders/{id}/transition/: {post: {summary: "Validated status change", responses: {"200": {description: ok}, "400": {description: illegal transition}}}}
+  /orders/{id}/pay/: {post: {summary: "Idempotent payment (operation_id); optional items[] for item-level split", responses: {"201": {description: created}, "200": {description: replay}}}}
+  /orders/{id}/refund/: {post: {summary: "Refund (orders.refund)", responses: {"201": {description: created}}}}
+  /orders/{id}/split-preview/: {post: {summary: "Per-guest shares that sum to the order total", responses: {"200": {description: shares}}}}
+  /kitchen-tickets/: {get: {summary: "Tickets (?active=true&station=)", responses: {"200": {description: page}}}}
+  /kitchen-tickets/{id}/advance/: {post: {summary: "pending->preparing->ready->served; ready consumes stock", responses: {"200": {description: ok}}}}
+  /sync/events/: {post: {summary: "Ingest ordered terminal events; header X-Device-Secret required", responses: {"200": {description: "per-event results: applied|duplicate_acked|conflict|rejected"}, "403": {description: bad device secret}}}}
+  /sync/bootstrap/: {get: {summary: "Menu/config snapshot for offline cache", responses: {"200": {description: snapshot with version hash}}}}
+  /terminals/register/: {post: {summary: "Register terminal; returns device_secret once", responses: {"201": {description: created}}}}
+  /stock/waste/: {post: {summary: "Record waste (reason required)", responses: {"201": {description: created}}}}
+  /stock-movements/balances/: {get: {summary: "On-hand/reserved/available per ingredient", responses: {"200": {description: list}}}}
+  /stock-movements/expiring/: {get: {summary: "Batches expiring within ?days", responses: {"200": {description: list}}}}
+  /purchase-orders/{id}/approve/: {post: {summary: "Approve (creator cannot approve)", responses: {"200": {description: ok}, "400": {description: separation of duties}}}}
+  /purchase-orders/{id}/receive/: {post: {summary: "Partial/complete goods receipt; posts accounting", responses: {"201": {description: created}}}}
+  /journal-entries/{id}/reverse/: {post: {summary: "Post a reversal (accounting.reverse)", responses: {"201": {description: created}}}}
+  /reports/dashboard/: {get: {parameters: [{name: range, in: query, schema: {enum: [today, yesterday, 7d, 30d]}}, {name: branch, in: query, schema: {type: string}}], responses: {"200": {description: metrics}}}}
+  /reports/trial-balance/: {get: {responses: {"200": {description: rows + balanced flag}}}}
+  /reports/profit-loss/: {get: {responses: {"200": {description: statement}}}}
+  /reports/balance-sheet/: {get: {responses: {"200": {description: statement}}}}
+  /reports/sales.csv: {get: {responses: {"200": {description: csv}}}}
+  /reports/{kind}.pdf: {get: {parameters: [{name: kind, in: path, required: true, schema: {enum: [sales, trial-balance]}}], responses: {"200": {description: pdf}}}}

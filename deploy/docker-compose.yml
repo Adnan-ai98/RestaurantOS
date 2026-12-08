@@ -1,0 +1,65 @@
+# One command starts the whole restaurant server:  docker compose up -d --build
+# UI:  http://localhost:8080      API: http://localhost:8000/api/health/
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: restaurantos
+      POSTGRES_USER: restaurantos
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}"
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U restaurantos"], interval: 5s, timeout: 5s, retries: 20}
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 20}
+    restart: unless-stopped
+
+  web:
+    build: {context: ../server}
+    env_file: .env
+    environment: {ROLE: web}
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["8000:8000"]
+    volumes:
+      # Source is bind-mounted so migrations generated on first start are written to ./server/apps/*/migrations
+      # on the host (commit them). Remove this line once migrations are committed if you prefer an immutable image.
+      - ../server:/app
+      - backups:/backups
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/api/health/', timeout=3).status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    restart: unless-stopped
+
+  ui:
+    build: {context: ../desktop}
+    depends_on: [web]
+    ports: ["8080:80"]
+    restart: unless-stopped
+
+  worker:
+    build: {context: ../server}
+    env_file: .env
+    environment: {ROLE: worker}
+    command: celery -A config worker -l info
+    depends_on:
+      web: {condition: service_healthy}
+    volumes: [backups:/backups]
+    restart: unless-stopped
+
+  beat:
+    build: {context: ../server}
+    env_file: .env
+    environment: {ROLE: beat}
+    command: celery -A config beat -l info
+    depends_on:
+      web: {condition: service_healthy}
+    restart: unless-stopped
+
+volumes: {pgdata: {}, backups: {}}
